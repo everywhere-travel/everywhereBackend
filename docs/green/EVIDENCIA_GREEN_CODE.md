@@ -160,6 +160,6 @@ El commit de feature `6ea5926` también incluye disponibilidad (cierre ordenado 
 
 - [Código antes: v1.0-pre-green](https://github.com/everywhere-travel/everywhereBackend/tree/v1.0-pre-green).
 - [Código después: v1.1-green](https://github.com/everywhere-travel/everywhereBackend/tree/v1.1-green).
-- PR borrador: pendiente de crear en PR-1; se añadirá su enlace en DOC-1.1.
+- [PR #140 en borrador: NO fusionar](https://github.com/everywhere-travel/everywhereBackend/pull/140).
 
 El tag `v1.1-green` apunta a `4de49b9`, antes de DOC-1. La rama añade la documentación posteriormente. El tag se movió con autorización explícita para incluir la restauración de CRLF; no se reescribieron ramas publicadas.
