@@ -3,7 +3,8 @@
 # Script de Respaldo Automatizado y Recuperación ante Desastres (BCP/DRP)
 # Proyecto: Everywhere Travel S.A.C.
 # Cumplimiento: ISO 22301 / ISO/IEC 25010 (Fiabilidad y Recuperabilidad)
-# Métricas Operativas: RTO <= 2 horas | RPO <= 15 minutos
+# Métricas Operativas: RPO <= 6 horas (respaldo cada 6 h, Dokploy Schedule Job: 0 */6 * * *)
+#                      RTO datos <= 45 minutos | RTO servicio completo <= 2 horas
 # ==============================================================================
 
 set -euo pipefail
