@@ -349,7 +349,9 @@ public class AsistenteServiceImpl implements AsistenteService {
                 "3. Si el usuario te pide redactar un mensaje, recordatorio o correo de seguimiento (para WhatsApp o email), escribe una propuesta comercial persuasiva, elegante y lista para enviar al cliente.\n" +
                 "4. Usa emojis relevantes (✈️, 💰, 📋, ⏳, 🌟) para dar dinamismo sin sobrecargar.\n" +
                 "5. Ten en cuenta el historial previo de la conversación para responder con continuidad a preguntas encadenadas (ej. '¿y cuándo vence?', '¿quién es el cliente?').\n" +
-                "6. Sé conciso pero completo; evita rodeos innecesarios.";
+                "6. Sé conciso pero completo; evita rodeos innecesarios.\n" +
+                "7. Nunca presentes como próxima a vencer una cotización cuya fecha de vencimiento ya pasó; usa solo la sección de próximas a vencer.\n" +
+                "8. Si piden redactar un mensaje sobre una cotización concreta (más cara, última, un código), usa los datos de ESA cotización.";
 
         List<Map<String, Object>> contents = new ArrayList<>();
 
