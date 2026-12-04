@@ -20,6 +20,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.HttpStatusCodeException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -67,7 +68,9 @@ public class AsistenteServiceImpl implements AsistenteService {
         String contexto = cache.contexto();
 
         // 2. Procesar con Gemini API si la API Key está configurada
+        String codigoFallback = "SIN_CONFIGURACION";
         if (geminiApiKey != null && !geminiApiKey.isBlank()) {
+            codigoFallback = "SIN_TEXTO";
             try {
                 String respuestaIA = llamarGeminiAPI(request, contexto);
                 if (respuestaIA != null && !respuestaIA.isBlank()) {
@@ -79,12 +82,15 @@ public class AsistenteServiceImpl implements AsistenteService {
                             .timestamp(LocalDateTime.now())
                             .build();
                 }
+            } catch (HttpStatusCodeException e) {
+                codigoFallback = Integer.toString(e.getStatusCode().value());
             } catch (Exception e) {
-                log.error("Error al comunicarse con Gemini API, usando motor local enriquecido: {}", e.getMessage());
+                codigoFallback = "ERROR_" + e.getClass().getSimpleName();
             }
         }
 
         // FinOps OPEX Guard: Registro de consulta resuelta por motor local determinista sin costo cloud
+        log.warn("Fallback Gemini a motor local: codigo={}", codigoFallback);
         finOpsCostService.registrarFallbackGemini();
 
         // 3. Motor local enriquecido (fallback dinámico inteligente con datos reales)
@@ -403,32 +409,41 @@ public class AsistenteServiceImpl implements AsistenteService {
 
         RestClient restClient = RestClient.builder().requestFactory(requestFactory).build();
 
-        String rawResponse;
-        try {
-            rawResponse = restClient.post()
-                .uri(endpoint)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(requestBody)
-                .retrieve()
-                .body(String.class);
-
-        } catch (org.springframework.web.client.HttpClientErrorException.BadRequest e) {
-            if (!e.getResponseBodyAsString().contains("thinkingLevel")
-                    && !e.getResponseBodyAsString().contains("minimal")) {
+        boolean reintentoTransitorio = false;
+        boolean thinkingReducido = false;
+        while (true) {
+            try {
+                String rawResponse = restClient.post()
+                        .uri(endpoint)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(requestBody)
+                        .retrieve()
+                        .body(String.class);
+                return extraerTextoDeGemini(rawResponse);
+            } catch (HttpStatusCodeException e) {
+                int codigo = e.getStatusCode().value();
+                if (codigo == 400 && !thinkingReducido
+                        && (e.getResponseBodyAsString().contains("thinkingLevel")
+                        || e.getResponseBodyAsString().contains("minimal"))) {
+                    log.warn("Fallback Gemini a thinking low: codigo={}", codigo);
+                    thinkingReducido = true;
+                    generationConfig.put("thinkingConfig", Map.of("thinkingLevel", "low"));
+                    continue;
+                }
+                if ((codigo == 429 || codigo == 503) && !reintentoTransitorio) {
+                    log.warn("Reintento Gemini tras error: codigo={}", codigo);
+                    reintentoTransitorio = true;
+                    try {
+                        Thread.sleep(800L);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException("Reintento Gemini interrumpido", interrupted);
+                    }
+                    continue;
+                }
                 throw e;
             }
-            Map<String, Object> fallbackBody = new HashMap<>(requestBody);
-            generationConfig.put("thinkingConfig", Map.of("thinkingLevel", "low"));
-            fallbackBody.put("generationConfig", generationConfig);
-            rawResponse = restClient.post()
-                    .uri(endpoint)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(fallbackBody)
-                    .retrieve()
-                    .body(String.class);
         }
-
-        return extraerTextoDeGemini(rawResponse);
     }
 
     private String extraerTextoDeGemini(String jsonResponse) {
