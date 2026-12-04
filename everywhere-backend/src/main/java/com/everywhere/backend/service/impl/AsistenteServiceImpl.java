@@ -51,6 +51,90 @@ public class AsistenteServiceImpl implements AsistenteService {
     public ChatMessageResponseDTO procesarMensaje(ChatMessageRequestDTO request) {
         String mensajeUsuario = request.getMessage() != null ? request.getMessage().trim() : "";
 
+        ContextoCache cache = obtenerContextoCache();
+        List<Cotizacion> todas = cache.todas();
+        Map<Integer, BigDecimal> totalesMap = cache.totalesMap();
+        Map<Integer, CotizacionMapper.ClienteInfo> clientesInfo = cache.clientesInfo();
+        Cotizacion masCara = cache.masCara();
+        Cotizacion masBarata = cache.masBarata();
+        BigDecimal sumaTotalCotizada = cache.sumaTotalCotizada();
+        BigDecimal ticketPromedio = cache.ticketPromedio();
+        List<Cotizacion> sinLiquidacion = cache.sinLiquidacion();
+        List<Cotizacion> sinCobranza = cache.sinCobranza();
+        List<Cotizacion> proximasVencer = cache.proximasVencer();
+        List<Cotizacion> recientes = cache.recientes();
+        List<Map.Entry<String, Long>> topDestinos = cache.topDestinos();
+        String contexto = cache.contexto();
+
+        // 2. Procesar con Gemini API si la API Key está configurada
+        if (geminiApiKey != null && !geminiApiKey.isBlank()) {
+            try {
+                String respuestaIA = llamarGeminiAPI(request, contexto);
+                if (respuestaIA != null && !respuestaIA.isBlank()) {
+                    int tokensEstimados = respuestaIA.length() / 4;
+                    finOpsCostService.registrarLlamadaGemini(tokensEstimados);
+                    return ChatMessageResponseDTO.builder()
+                            .reply(respuestaIA)
+                            .suggestions(generarSugerencias(mensajeUsuario))
+                            .timestamp(LocalDateTime.now())
+                            .build();
+                }
+            } catch (Exception e) {
+                log.error("Error al comunicarse con Gemini API, usando motor local enriquecido: {}", e.getMessage());
+            }
+        }
+
+        // FinOps OPEX Guard: Registro de consulta resuelta por motor local determinista sin costo cloud
+        finOpsCostService.registrarFallbackGemini();
+
+        // 3. Motor local enriquecido (fallback dinámico inteligente con datos reales)
+        String respuestaLocal = generarRespuestaLocal(
+                mensajeUsuario, todas, totalesMap, clientesInfo,
+                masCara, masBarata, sumaTotalCotizada, ticketPromedio,
+                proximasVencer, recientes, sinLiquidacion, sinCobranza, topDestinos
+        );
+
+        return ChatMessageResponseDTO.builder()
+                .reply(respuestaLocal)
+                .suggestions(generarSugerencias(mensajeUsuario))
+                .timestamp(LocalDateTime.now())
+                .build();
+    }
+
+    private static final long CONTEXTO_TTL_MILLIS = 60_000L;
+    private volatile ContextoCache contextoCache;
+
+    private record ContextoCache(long timestamp,
+            List<Cotizacion> todas,
+            Map<Integer, BigDecimal> totalesMap,
+            Map<Integer, CotizacionMapper.ClienteInfo> clientesInfo,
+            Cotizacion masCara,
+            Cotizacion masBarata,
+            BigDecimal sumaTotalCotizada,
+            BigDecimal ticketPromedio,
+            List<Cotizacion> sinLiquidacion,
+            List<Cotizacion> sinCobranza,
+            List<Cotizacion> proximasVencer,
+            List<Cotizacion> recientes,
+            List<Map.Entry<String, Long>> topDestinos,
+            String contexto) {}
+
+    private ContextoCache obtenerContextoCache() {
+        ContextoCache cache = contextoCache;
+        if (cache != null && System.currentTimeMillis() - cache.timestamp() < CONTEXTO_TTL_MILLIS) {
+            return cache;
+        }
+        synchronized (this) {
+            cache = contextoCache;
+            if (cache == null || System.currentTimeMillis() - cache.timestamp() >= CONTEXTO_TTL_MILLIS) {
+                cache = cargarContextoCache();
+                contextoCache = cache;
+            }
+            return cache;
+        }
+    }
+
+    private ContextoCache cargarContextoCache() {
         // 1. Recopilar datos completos y enriquecidos en tiempo real
         List<Cotizacion> todas = cotizacionRepository.findAll();
         Map<Integer, BigDecimal> totalesMap = calcularTotalesPorCotizacion();
@@ -106,39 +190,7 @@ public class AsistenteServiceImpl implements AsistenteService {
                 proximasVencer, recientes, topDestinos
         );
 
-        // 2. Procesar con Gemini API si la API Key está configurada
-        if (geminiApiKey != null && !geminiApiKey.isBlank()) {
-            try {
-                String respuestaIA = llamarGeminiAPI(request, contexto);
-                if (respuestaIA != null && !respuestaIA.isBlank()) {
-                    int tokensEstimados = respuestaIA.length() / 4;
-                    finOpsCostService.registrarLlamadaGemini(tokensEstimados);
-                    return ChatMessageResponseDTO.builder()
-                            .reply(respuestaIA)
-                            .suggestions(generarSugerencias(mensajeUsuario))
-                            .timestamp(LocalDateTime.now())
-                            .build();
-                }
-            } catch (Exception e) {
-                log.error("Error al comunicarse con Gemini API, usando motor local enriquecido: {}", e.getMessage());
-            }
-        }
-
-        // FinOps OPEX Guard: Registro de consulta resuelta por motor local determinista sin costo cloud
-        finOpsCostService.registrarFallbackGemini();
-
-        // 3. Motor local enriquecido (fallback dinámico inteligente con datos reales)
-        String respuestaLocal = generarRespuestaLocal(
-                mensajeUsuario, todas, totalesMap, clientesInfo,
-                masCara, masBarata, sumaTotalCotizada, ticketPromedio,
-                proximasVencer, recientes, sinLiquidacion, sinCobranza, topDestinos
-        );
-
-        return ChatMessageResponseDTO.builder()
-                .reply(respuestaLocal)
-                .suggestions(generarSugerencias(mensajeUsuario))
-                .timestamp(LocalDateTime.now())
-                .build();
+        return new ContextoCache(System.currentTimeMillis(), todas, totalesMap, clientesInfo, masCara, masBarata, sumaTotalCotizada, ticketPromedio, sinLiquidacion, sinCobranza, proximasVencer, recientes, topDestinos, contexto);
     }
 
     private Map<Integer, BigDecimal> calcularTotalesPorCotizacion() {
