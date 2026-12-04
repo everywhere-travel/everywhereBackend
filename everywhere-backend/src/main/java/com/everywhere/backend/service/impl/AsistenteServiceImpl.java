@@ -29,6 +29,8 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Slf4j
 @Service
@@ -485,6 +487,47 @@ public class AsistenteServiceImpl implements AsistenteService {
     ) {
         String msg = mensajeUsuario.toLowerCase();
 
+        // 4. Redacción de mensajes de seguimiento / correo
+        if (msg.contains("redact") || msg.contains("seguimiento") || msg.contains("mensaje") || msg.contains("correo") || msg.contains("email") || msg.contains("whatsapp") || msg.contains("plantilla")) {
+            Cotizacion seleccionada = null;
+            Matcher codigo = Pattern.compile("\\bCOT-[\\p{L}\\p{N}-]+\\b", Pattern.CASE_INSENSITIVE).matcher(mensajeUsuario);
+            boolean tieneCodigo = codigo.find();
+            if (tieneCodigo) {
+                String solicitado = codigo.group();
+                seleccionada = todas.stream()
+                        .filter(c -> c.getCodigoCotizacion() != null
+                                && c.getCodigoCotizacion().equalsIgnoreCase(solicitado))
+                        .findFirst().orElse(null);
+                if (seleccionada == null) {
+                    return "No se encontró la cotización solicitada para preparar el seguimiento.";
+                }
+            } else if (msg.contains("más cara") || msg.contains("mas cara")) {
+                seleccionada = masCara;
+            } else if (msg.contains("última") || msg.contains("ultima") || msg.contains("reciente")) {
+                seleccionada = recientes.isEmpty() ? null : recientes.get(0);
+            }
+            if (seleccionada != null) {
+                return String.format(
+                        "✍️ **Plantilla de Seguimiento Comercial:**\n\n"
+                                + "Hola %s, te escribo para dar seguimiento a la cotización %s "
+                                + "con destino a %s, por un monto de %s %,.2f.\n\n"
+                                + "¿Tuviste oportunidad de revisar la propuesta? Quedo atento/a para resolver "
+                                + "tus dudas y confirmar las condiciones vigentes antes de reservar.",
+                        obtenerNombreCliente(seleccionada, clientesInfo), obtenerCodigo(seleccionada),
+                        obtenerDestino(seleccionada),
+                        seleccionada.getMoneda() != null ? seleccionada.getMoneda() : "USD",
+                        totalesMap.getOrDefault(seleccionada.getId(), BigDecimal.ZERO));
+            }
+            return "✍️ **Plantilla de Seguimiento Comercial (Lista para WhatsApp o Correo):**\n\n" +
+                   "────────────────────────────────\n" +
+                   "*Hola [Nombre del Cliente], ¡buenos días!* 👋\n\n" +
+                   "*Te saluda [Tu Nombre] de EveryWhere Travel. Te escribo para dar seguimiento a la propuesta de viaje que preparamos con destino a [Destino].*\n\n" +
+                   "*Actualmente tenemos las tarifas y disponibilidad confirmadas con los operadores, pero tienen una fecha límite de reserva para asegurar los mejores precios. ¿Tuviste oportunidad de revisarla o te gustaría que adaptemos algún hotel o itinerario?*\n\n" +
+                   "*Quedo muy atento/a para resolver cualquier duda y ayudarte a concretar tu viaje.* ✈️🌟\n" +
+                   "────────────────────────────────\n\n" +
+                   "¿Quieres que adapte este mensaje para alguna cotización en específico?";
+        }
+
         // 1. Cotización más cara / mayor valor
         if (msg.contains("cara") || msg.contains("mayor monto") || msg.contains("mas alto") || msg.contains("más alto")
                 || msg.contains("mayor valor") || msg.contains("top cotiz") || msg.contains("mas cara") || msg.contains("más cara")
@@ -558,18 +601,6 @@ public class AsistenteServiceImpl implements AsistenteService {
                     "¿Deseas ver las cotizaciones que vencen esta semana o revisar la de mayor importe?",
                     todas.size(), sumaTotalCotizada, ticketPromedio, sinLiquidacion.size(), sinCobranza.size()
             );
-        }
-
-        // 4. Redacción de mensajes de seguimiento / correo
-        if (msg.contains("redact") || msg.contains("seguimiento") || msg.contains("mensaje") || msg.contains("correo") || msg.contains("email") || msg.contains("whatsapp") || msg.contains("plantilla")) {
-            return "✍️ **Plantilla de Seguimiento Comercial (Lista para WhatsApp o Correo):**\n\n" +
-                   "────────────────────────────────\n" +
-                   "*Hola [Nombre del Cliente], ¡buenos días!* 👋\n\n" +
-                   "*Te saluda [Tu Nombre] de EveryWhere Travel. Te escribo para dar seguimiento a la propuesta de viaje que preparamos con destino a [Destino].*\n\n" +
-                   "*Actualmente tenemos las tarifas y disponibilidad confirmadas con los operadores, pero tienen una fecha límite de reserva para asegurar los mejores precios. ¿Tuviste oportunidad de revisarla o te gustaría que adaptemos algún hotel o itinerario?*\n\n" +
-                   "*Quedo muy atento/a para resolver cualquier duda y ayudarte a concretar tu viaje.* ✈️🌟\n" +
-                   "────────────────────────────────\n\n" +
-                   "¿Quieres que adapte este mensaje para alguna cotización en específico?";
         }
 
         // 5. Destinos más cotizados
