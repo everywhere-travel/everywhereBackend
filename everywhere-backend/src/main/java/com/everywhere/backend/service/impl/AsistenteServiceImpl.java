@@ -359,7 +359,13 @@ public class AsistenteServiceImpl implements AsistenteService {
             if (candidates.isArray() && !candidates.isEmpty()) {
                 JsonNode parts = candidates.get(0).path("content").path("parts");
                 if (parts.isArray() && !parts.isEmpty()) {
-                    return parts.get(0).path("text").asText();
+                    StringBuilder texto = new StringBuilder();
+                    for (JsonNode part : parts) {
+                        if (!part.path("thought").asBoolean(false) && part.path("text").isTextual()) {
+                            texto.append(part.path("text").asText());
+                        }
+                    }
+                    return texto.toString().isBlank() ? null : texto.toString();
                 }
             }
         } catch (Exception e) {
