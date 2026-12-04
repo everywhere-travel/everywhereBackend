@@ -170,7 +170,7 @@ public class AsistenteServiceImpl implements AsistenteService {
         LocalDateTime en7Dias = ahora.plusDays(7);
         List<Cotizacion> proximasVencer = todas.stream()
                 .filter(c -> c.getFechaVencimiento() != null &&
-                        c.getFechaVencimiento().isAfter(ahora.minusDays(1)) &&
+                        !c.getFechaVencimiento().isBefore(ahora) &&
                         c.getFechaVencimiento().isBefore(en7Dias))
                 .sorted(Comparator.comparing(Cotizacion::getFechaVencimiento))
                 .limit(5)
@@ -249,6 +249,11 @@ public class AsistenteServiceImpl implements AsistenteService {
         StringBuilder sb = new StringBuilder();
 
         sb.append("--- MÉTRICAS GENERALES EN TIEMPO REAL ---\n");
+        sb.append("• Fecha y hora actual: ").append(formatearFecha(LocalDateTime.now())).append("\n");
+        sb.append("• Cotizaciones próximas a vencer (7 días): ").append(proximasVencer.size()).append("\n");
+        if (proximasVencer.isEmpty()) {
+            sb.append("• No hay cotizaciones próximas a vencer en los próximos 7 días.\n");
+        }
         sb.append("• Total de cotizaciones en el sistema: ").append(todas.size()).append("\n");
         sb.append(String.format("• Volumen total cotizado acumulado: USD %,.2f\n", sumaTotalCotizada));
         sb.append(String.format("• Ticket promedio por cotización: USD %,.2f\n", ticketPromedio));
