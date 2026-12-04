@@ -324,15 +324,17 @@ public class AsistenteServiceImpl implements AsistenteService {
                 "parts", List.of(Map.of("text", request.getMessage() != null ? request.getMessage() : "Hola"))
         ));
 
+        Map<String, Object> generationConfig = new HashMap<>(Map.of(
+                "temperature", 0.35,
+                "maxOutputTokens", 1500,
+                "thinkingConfig", Map.of("thinkingLevel", "minimal")
+        ));
         Map<String, Object> requestBody = Map.of(
                 "contents", contents,
                 "systemInstruction", Map.of(
                         "parts", List.of(Map.of("text", systemInstruction))
                 ),
-                "generationConfig", Map.of(
-                        "temperature", 0.35,
-                        "maxOutputTokens", 900
-                )
+                "generationConfig", generationConfig
         );
 
         // Resiliencia en Integracion: Timeout de conexion 4s y de lectura 7s para evitar hilos colgados
@@ -342,12 +344,30 @@ public class AsistenteServiceImpl implements AsistenteService {
 
         RestClient restClient = RestClient.builder().requestFactory(requestFactory).build();
 
-        String rawResponse = restClient.post()
+        String rawResponse;
+        try {
+            rawResponse = restClient.post()
                 .uri(endpoint)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(requestBody)
                 .retrieve()
                 .body(String.class);
+
+        } catch (org.springframework.web.client.HttpClientErrorException.BadRequest e) {
+            if (!e.getResponseBodyAsString().contains("thinkingLevel")
+                    && !e.getResponseBodyAsString().contains("minimal")) {
+                throw e;
+            }
+            Map<String, Object> fallbackBody = new HashMap<>(requestBody);
+            generationConfig.put("thinkingConfig", Map.of("thinkingLevel", "low"));
+            fallbackBody.put("generationConfig", generationConfig);
+            rawResponse = restClient.post()
+                    .uri(endpoint)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(fallbackBody)
+                    .retrieve()
+                    .body(String.class);
+        }
 
         return extraerTextoDeGemini(rawResponse);
     }
