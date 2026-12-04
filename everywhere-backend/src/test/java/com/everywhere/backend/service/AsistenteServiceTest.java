@@ -149,4 +149,72 @@ public class AsistenteServiceTest {
         assertTrue(response.getReply().contains("Plantilla de Seguimiento Comercial"));
         assertTrue(response.getReply().contains("EveryWhere Travel"));
     }
+    @Test
+    void should_JoinVisibleParts_When_GeminiIncludesThought() {
+        String json = """
+                {"candidates":[{"content":{"parts":[
+                  {"text":"Primera "},
+                  {"thought":true,"text":"Razonamiento interno"},
+                  {"text":"segunda","thought":false}
+                ]}}]}
+                """;
+
+        String texto = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                asistenteService, "extraerTextoDeGemini", json);
+
+        assertEquals("Primera segunda", texto);
+    }
+
+    @Test
+    void should_ReturnNull_When_GeminiOnlyIncludesThought() {
+        String texto = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                asistenteService, "extraerTextoDeGemini",
+                "{\"candidates\":[{\"content\":{\"parts\":[{\"thought\":true,\"text\":\"Interno\"}]}}]}");
+        assertNull(texto);
+    }
+
+    @Test
+    void should_ReuseLocalData_WithinCacheLifetime() {
+        when(cotizacionRepository.findAll()).thenReturn(List.of());
+        ChatMessageRequestDTO request = ChatMessageRequestDTO.builder().message("total").build();
+
+        String primera = asistenteService.procesarMensaje(request).getReply();
+        String segunda = asistenteService.procesarMensaje(request).getReply();
+
+        assertEquals(primera, segunda);
+        org.mockito.Mockito.verify(cotizacionRepository).findAll();
+        org.mockito.Mockito.verify(cotizacionRepository).findCotizacionesSinLiquidacion();
+        org.mockito.Mockito.verify(cotizacionRepository).findCotizacionesSinDocumentoCobranza();
+        org.mockito.Mockito.verify(detalleCotizacionRepository).findTotalesPorCotizacion();
+        org.mockito.Mockito.verify(cotizacionMapper).resolveClienteInfo(anyList());
+    }
+
+    @Test
+    void should_ReloadData_When_CacheExpires() throws Exception {
+        when(cotizacionRepository.findAll()).thenReturn(List.of());
+        ChatMessageRequestDTO request = ChatMessageRequestDTO.builder().message("total").build();
+        asistenteService.procesarMensaje(request);
+        Object cache = org.springframework.test.util.ReflectionTestUtils.getField(asistenteService, "contextoCache");
+        assertNotNull(cache);
+        java.lang.reflect.RecordComponent[] components = cache.getClass().getRecordComponents();
+        Object[] values = new Object[components.length];
+        Class<?>[] types = new Class<?>[components.length];
+        for (int i = 0; i < components.length; i++) {
+            types[i] = components[i].getType();
+            java.lang.reflect.Method accessor = components[i].getAccessor();
+            accessor.setAccessible(true);
+            values[i] = accessor.invoke(cache);
+        }
+        values[0] = System.currentTimeMillis() - 60_001L;
+        java.lang.reflect.Constructor<?> constructor = cache.getClass().getDeclaredConstructor(types);
+        constructor.setAccessible(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                asistenteService, "contextoCache", constructor.newInstance(values));
+
+        asistenteService.procesarMensaje(request);
+
+        org.mockito.Mockito.verify(cotizacionRepository, org.mockito.Mockito.times(2)).findAll();
+        org.mockito.Mockito.verify(detalleCotizacionRepository, org.mockito.Mockito.times(2)).findTotalesPorCotizacion();
+    }
+
 }
